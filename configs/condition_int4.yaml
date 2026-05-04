@@ -1,0 +1,10 @@
+condition: int4
+description: |
+  4-bit NF4 quantization round-trip on the doc-portion KV cache before splicing
+  into the Evaluator. Hypothesis: the quantization noise scrubs the Retriever's
+  extreme attention outliers while preserving semantic structure — restoring
+  Evaluator objectivity at near-zero latency cost.
+
+quantization:
+  blocksize: 64       # QLoRA sweet spot; ablate {32, 64, 128} in week 5
+  scheme: nf4         # bitsandbytes.functional.quantize_nf4

@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+.env
+
+data/raw/
+data/processed/
+data/faiss_index/
+results/runs/*.jsonl
+results/figures/*.png
+results/tables/*.csv
+
+# huggingface cache symlinks if any
+.cache/
+*.bin
+*.safetensors
