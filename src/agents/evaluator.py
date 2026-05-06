@@ -18,13 +18,10 @@ from src.kv_cache.quantizer import dequantize_slice, quantize_slice
 from src.model_loader import get_model_and_tokenizer
 
 
+from src.agents.common import format_agent_prefix
+
 def _eval_prefix(query: str) -> str:
-    return (
-        f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
-        f"{SYSTEM_EVALUATOR}<|eot_id|>"
-        f"<|start_header_id|>user<|end_header_id|>\n\n"
-        f"Query: {query}\n\nPassages:\n"
-    )
+    return format_agent_prefix(SYSTEM_EVALUATOR, query)
 
 
 def _eval_tail() -> str:
@@ -64,14 +61,19 @@ def run_evaluator(
     # 2) splice doc cache onto prefix
     spliced = build_spliced_cache(prefix_cache, doc_slice)
 
-    # 3) prefill EVAL_TAIL with explicit position ids continuing from prefix_len + doc_len
+    # 3) prefill EVAL_TAIL with explicit position ids and attention mask
     tail_str = _eval_tail()
     tail_ids = tok(tail_str, return_tensors="pt", add_special_tokens=False).input_ids.to(model.device)
+    
+    total_len = prefix_len + doc_slice.span_len + tail_ids.shape[1]
+    attn_mask = torch.ones((1, total_len), device=model.device, dtype=torch.long)
     pos_ids = make_position_ids(prefix_len, doc_slice.span_len, tail_ids.shape[1], model.device)
+    
     with torch.inference_mode():
         out = model(
             input_ids=tail_ids,
             position_ids=pos_ids,
+            attention_mask=attn_mask,
             past_key_values=spliced,
             use_cache=True,
         )
@@ -79,7 +81,7 @@ def run_evaluator(
 
     # 4) decode from cache + bootstrap logits
     text = greedy_continue_from_logits(
-        model, tok, spliced, bootstrap_logits,
+        model, tok, out.past_key_values, bootstrap_logits,
         max_new_tokens=max_new_tokens, temperature=temperature,
     )
     return {"decision": _parse_decision(text), "raw": text}

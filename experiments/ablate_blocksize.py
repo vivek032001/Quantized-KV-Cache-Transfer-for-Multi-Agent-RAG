@@ -23,7 +23,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--blocksizes", nargs="+", type=int, default=[32, 64, 128])
+    ap.add_argument("--blocksizes", nargs="+", type=int, default=[64, 128])
     ap.add_argument("--out", default="results/runs")
     args = ap.parse_args()
     set_seed(args.seed)

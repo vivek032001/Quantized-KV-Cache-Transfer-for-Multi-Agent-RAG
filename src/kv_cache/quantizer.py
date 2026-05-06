@@ -44,8 +44,8 @@ def quantize_slice(s: KVSlice, blocksize: int = 64) -> QuantizedKVSlice:
     qk, qv, sk, sv, shapes = [], [], [], [], []
     for k, v in zip(s.keys, s.values):
         shapes.append(tuple(k.shape))
-        qk_l, sk_l = bnbF.quantize_nf4(k.contiguous().view(-1), blocksize=blocksize)
-        qv_l, sv_l = bnbF.quantize_nf4(v.contiguous().view(-1), blocksize=blocksize)
+        qk_l, sk_l = bnbF.quantize_nf4(k.detach().contiguous().view(-1), blocksize=blocksize)
+        qv_l, sv_l = bnbF.quantize_nf4(v.detach().contiguous().view(-1), blocksize=blocksize)
         qk.append(qk_l)
         qv.append(qv_l)
         sk.append(sk_l)

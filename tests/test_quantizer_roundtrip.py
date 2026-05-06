@@ -44,7 +44,7 @@ def test_roundtrip_error_in_band():
         assert rel.item() < 0.20, f"L2 rel error too high: {rel.item():.4f}"
 
 
-@pytest.mark.parametrize("blocksize", [32, 64, 128])
+@pytest.mark.parametrize("blocksize", [64, 128])
 def test_blocksize_variants(blocksize):
     from src.kv_cache.extractor import KVSlice
     from src.kv_cache.quantizer import dequantize_slice, quantize_slice

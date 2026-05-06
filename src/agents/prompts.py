@@ -6,20 +6,19 @@ SYSTEM_REWRITER = (
     "Output only the rewritten query, no preamble."
 )
 
-SYSTEM_RETRIEVER = (
-    "You are a document analyst. Given a user query and a set of retrieved "
-    "passages, internally encode the passages for downstream evaluation. "
-    "Do not produce a final answer."
+SYSTEM_SHARED = (
+    "You are a helpful RAG assistant. Please process the following query and "
+    "provided passages carefully."
 )
 
-SYSTEM_EVALUATOR = (
-    "You are a strict relevance judge. Given a user query and supporting "
-    "passages, decide whether the passages contain enough information to "
-    "answer the query. Reply with exactly 'YES' or 'NO' followed by a "
-    "one-sentence justification."
-)
+SYSTEM_RETRIEVER = SYSTEM_SHARED
+SYSTEM_EVALUATOR = SYSTEM_SHARED
 
-EVAL_TAIL = "\n\nAre the above passages sufficient to answer the query? Answer:"
+EVAL_TAIL = (
+    "\n\nYou are a strict relevance judge. Decide whether the passages contain "
+    "enough information to answer the query. Reply with exactly 'YES' or 'NO' "
+    "followed by your reasoning.\n\nAnswer:"
+)
 
 SYSTEM_GENERATOR = (
     "You are a precise question-answering assistant. Use only the supplied "

@@ -26,19 +26,20 @@ def _find_subseq(haystack: List[int], needle: List[int]) -> int:
 def run_retriever(query: str, docs: List[str]) -> Tuple[KVSlice, dict]:
     model, tok = get_model_and_tokenizer()
     docs_block = "\n\n".join(f"[{i + 1}] {d}" for i, d in enumerate(docs))
-    full = (
-        f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
-        f"{SYSTEM_RETRIEVER}<|eot_id|>"
-        f"<|start_header_id|>user<|end_header_id|>\n\n"
-        f"Query: {query}\n{DOC_OPEN}{docs_block}{DOC_CLOSE}<|eot_id|>"
-    )
-    enc = tok(full, return_tensors="pt", add_special_tokens=False).to(model.device)
-    ids = enc.input_ids[0].tolist()
+    
+    from src.agents.common import format_agent_prefix
+    prefix = format_agent_prefix(SYSTEM_RETRIEVER, query)
+    
+    prefix_ids = tok(prefix, add_special_tokens=False).input_ids
+    docs_ids = tok(docs_block, add_special_tokens=False).input_ids
+    suffix_ids = tok("\n<|eot_id|>", add_special_tokens=False).input_ids
 
-    open_ids = tok(DOC_OPEN, add_special_tokens=False).input_ids
-    close_ids = tok(DOC_CLOSE, add_special_tokens=False).input_ids
-    doc_start = _find_subseq(ids, open_ids) + len(open_ids)
-    doc_end = _find_subseq(ids, close_ids)
+    ids = prefix_ids + docs_ids + suffix_ids
+    enc = {"input_ids": torch.tensor([ids], device=model.device)}
+
+    doc_start = len(prefix_ids)
+    doc_end = len(prefix_ids) + len(docs_ids)
+
 
     cache = DynamicCache()
     with torch.inference_mode():

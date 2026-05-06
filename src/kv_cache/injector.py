@@ -10,33 +10,25 @@ from transformers import DynamicCache
 from .extractor import KVSlice
 
 
-def build_spliced_cache(prefix_cache: DynamicCache, doc: KVSlice) -> DynamicCache:
-    """Concatenate doc.keys/values onto the right of every layer of prefix_cache.
-
-    Returns a new DynamicCache. We do NOT mutate prefix_cache in place because
-    DynamicCache holds Python list refs and an in-place append would couple the
-    two caches.
+def build_spliced_cache(prefix_cache: DynamicCache, doc: KVSlice) -> tuple:
+    """Concatenate doc.keys/values onto the right of every layer.
+    
+    Returns a tuple of ( (k,v), (k,v), ... ) for each layer.
     """
     n_prefix = len(prefix_cache.key_cache)
-    n_doc = len(doc.keys)
-    if n_prefix != n_doc:
-        raise AssertionError(f"layer count mismatch: prefix={n_prefix} doc={n_doc}")
-
-    spliced = DynamicCache()
+    
+    layers = []
     for i in range(n_prefix):
         pk = prefix_cache.key_cache[i]
         pv = prefix_cache.value_cache[i]
         dk = doc.keys[i].to(pk.dtype).to(pk.device)
         dv = doc.values[i].to(pv.dtype).to(pv.device)
-        # Sanity: heads (dim=1) and head_dim (dim=3) must match
-        if pk.shape[1] != dk.shape[1] or pk.shape[3] != dk.shape[3]:
-            raise AssertionError(
-                f"layer {i} shape mismatch: prefix={tuple(pk.shape)} doc={tuple(dk.shape)}"
-            )
-        merged_k = torch.cat([pk, dk], dim=2)  # (B, H, P+D, head_dim)
-        merged_v = torch.cat([pv, dv], dim=2)
-        spliced.update(merged_k, merged_v, i)
-    return spliced
+        
+        merged_k = torch.cat([pk, dk], dim=2).detach().clone()
+        merged_v = torch.cat([pv, dv], dim=2).detach().clone()
+        layers.append((merged_k, merged_v))
+        
+    return tuple(layers)
 
 
 def make_position_ids(

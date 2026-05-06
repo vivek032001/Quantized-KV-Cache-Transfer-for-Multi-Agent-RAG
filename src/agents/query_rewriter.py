@@ -11,7 +11,7 @@ import torch
 from src.agents.prompts import SYSTEM_REWRITER, llama3_chat
 from src.model_loader import get_model_and_tokenizer
 
-PASSTHROUGH = True   # flip to False in week 4
+PASSTHROUGH = False   # flip to False in week 4
 
 
 def run_rewriter(question: str, prior_eval_feedback: Optional[str] = None) -> str:

@@ -12,8 +12,8 @@ from src.agents.retriever import run_retriever
 from src.orchestration.state import AgentState
 from src.retrieval.retriever_fn import rerank_passages
 
-MAX_ITERS = 2
-TOP_K = 5
+MAX_ITERS = 2  # Allow for repair loops
+TOP_K = 20      # High pressure retrieval as requested
 
 
 def node_rewrite(s: AgentState) -> AgentState:

@@ -25,8 +25,8 @@ def extract_span(cache: DynamicCache, start: int, end: int) -> KVSlice:
         raise ValueError(f"empty span: start={start}, end={end}")
     keys, values = [], []
     for k, v in zip(cache.key_cache, cache.value_cache):
-        keys.append(k[:, :, start:end, :].contiguous())
-        values.append(v[:, :, start:end, :].contiguous())
+        keys.append(k[:, :, start:end, :].detach().contiguous())
+        values.append(v[:, :, start:end, :].detach().contiguous())
     return KVSlice(
         keys=keys,
         values=values,

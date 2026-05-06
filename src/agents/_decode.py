@@ -81,7 +81,7 @@ def greedy_continue(
 def greedy_continue_from_logits(
     model,
     tok,
-    cache: DynamicCache,
+    layers: tuple,
     bootstrap_logits: torch.Tensor,
     max_new_tokens: int,
     temperature: float = 0.0,
@@ -102,19 +102,25 @@ def greedy_continue_from_logits(
     else:
         first = int(torch.multinomial(torch.softmax(bootstrap_logits / temperature, dim=-1), 1).item())
 
+    # We keep track of the total sequence length manually since we are using raw tuples
+    current_len = layers[0][0].shape[2]
+    
     out_ids = [first]
     if first in stop_ids:
         return ""
 
     for _ in range(max_new_tokens - 1):
-        total_len = cache_total_len(cache)
-        pos = make_decode_position_ids(total_len, device)
+        pos = make_decode_position_ids(current_len, device)
+        mask = torch.ones((1, current_len + 1), device=device, dtype=torch.long)
         out = model(
             input_ids=torch.tensor([[out_ids[-1]]], device=device),
             position_ids=pos,
-            past_key_values=cache,
+            attention_mask=mask,
+            past_key_values=layers,
             use_cache=True,
         )
+        layers = out.past_key_values # Model returns updated tuples
+        current_len += 1
         logits = out.logits[0, -1]
         if temperature == 0.0:
             nxt = int(torch.argmax(logits).item())
