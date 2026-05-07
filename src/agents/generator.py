@@ -16,7 +16,8 @@ def run_generator(
     model, tok = get_model_and_tokenizer()
     docs_block = "\n\n".join(f"[{i + 1}] {d}" for i, d in enumerate(docs))
     user = f"Question: {question}\n\nPassages:\n{docs_block}\n\nAnswer:"
-    prompt = llama3_chat(SYSTEM_GENERATOR, user)
+    from src.agents.prompts import generic_chat
+    prompt = generic_chat(tok, SYSTEM_GENERATOR, user)
     enc = tok(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
     with torch.inference_mode():
         out = model.generate(

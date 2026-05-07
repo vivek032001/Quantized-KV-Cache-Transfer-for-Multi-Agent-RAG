@@ -13,4 +13,6 @@ class AgentState(TypedDict, total=False):
     answer: str
     iteration: int
     mode: Literal["text", "fp16", "int4"]
+    max_iters: int           # configurable iteration limit (default: 2)
+    k: int                   # number of documents to retrieve
     metrics: dict

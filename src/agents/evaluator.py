@@ -13,19 +13,21 @@ from transformers import DynamicCache
 from src.agents._decode import greedy_continue_from_logits
 from src.agents.prompts import EVAL_TAIL, SYSTEM_EVALUATOR, llama3_chat
 from src.kv_cache.extractor import KVSlice
-from src.kv_cache.injector import build_spliced_cache, make_position_ids
+from src.kv_cache.injector import build_spliced_cache, make_position_ids, rerotate_slice
 from src.kv_cache.quantizer import dequantize_slice, quantize_slice
 from src.model_loader import get_model_and_tokenizer
 
 
 from src.agents.common import format_agent_prefix
 
-def _eval_prefix(query: str) -> str:
-    return format_agent_prefix(SYSTEM_EVALUATOR, query)
+def _eval_prefix(tok, query: str) -> str:
+    return format_agent_prefix(tok, SYSTEM_EVALUATOR, query)
 
 
-def _eval_tail() -> str:
-    return EVAL_TAIL + "<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+def _eval_tail(tok) -> str:
+    # Most chat templates already have the assistant header in the prefix (add_generation_prompt=True)
+    # So the tail just needs to be the text we want the assistant to "think" about.
+    return EVAL_TAIL
 
 
 def _parse_decision(text: str) -> str:
@@ -36,8 +38,9 @@ def run_evaluator(
     query: str,
     doc_slice: KVSlice,
     mode: str,
+    old_offset: int = 0,
     blocksize: int = 64,
-    max_new_tokens: int = 64,
+    max_new_tokens: int = 32,
     temperature: float = 0.0,
 ) -> dict:
     """Evaluator with KV cache transfer. mode in {'fp16', 'int4'}."""
@@ -51,18 +54,21 @@ def run_evaluator(
         doc_slice = dequantize_slice(q)
 
     # 1) prefill prefix
-    prefix_str = _eval_prefix(query)
+    prefix_str = _eval_prefix(tok, query)
     enc_prefix = tok(prefix_str, return_tensors="pt", add_special_tokens=False).to(model.device)
     prefix_cache = DynamicCache()
     with torch.inference_mode():
         _ = model(**enc_prefix, past_key_values=prefix_cache, use_cache=True)
     prefix_len = enc_prefix.input_ids.shape[1]
+    
+    # 2) Re-rotate the doc slice if needed
+    doc_slice = rerotate_slice(doc_slice, old_offset, prefix_len, model)
 
-    # 2) splice doc cache onto prefix
+    # 3) splice doc cache onto prefix
     spliced = build_spliced_cache(prefix_cache, doc_slice)
 
     # 3) prefill EVAL_TAIL with explicit position ids and attention mask
-    tail_str = _eval_tail()
+    tail_str = _eval_tail(tok)
     tail_ids = tok(tail_str, return_tensors="pt", add_special_tokens=False).input_ids.to(model.device)
     
     total_len = prefix_len + doc_slice.span_len + tail_ids.shape[1]
@@ -90,15 +96,21 @@ def run_evaluator(
 def run_evaluator_text(
     query: str,
     docs: List[str],
-    max_new_tokens: int = 64,
+    max_new_tokens: int = 32,
     temperature: float = 0.0,
 ) -> dict:
     """Text-passing baseline: re-prefill the full context with model.generate."""
     model, tok = get_model_and_tokenizer()
+    # Use the same structure as run_evaluator for a fair comparison
+    prefix_str = _eval_prefix(tok, query)
     docs_block = "\n\n".join(f"[{i + 1}] {d}" for i, d in enumerate(docs))
-    user = f"Query: {query}\n\nPassages:\n{docs_block}\n\nAre the above passages sufficient to answer the query? Answer:"
-    prompt = llama3_chat(SYSTEM_EVALUATOR, user)
-    enc = tok(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    tail_str = _eval_tail(tok)
+    
+    # Combined prompt: prefix + docs + tail
+    # Note: prefix already includes the assistant header start.
+    full_prompt = prefix_str + docs_block + tail_str
+    
+    enc = tok(full_prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
     with torch.inference_mode():
         out = model.generate(
             **enc,

@@ -17,3 +17,6 @@ results/tables/*.csv
 .cache/
 *.bin
 *.safetensors
+*.jsonl
+*.log
+

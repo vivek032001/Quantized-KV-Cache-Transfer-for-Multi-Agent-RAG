@@ -2,11 +2,12 @@
 """
 from src.agents.prompts import llama3_chat
 
-def format_agent_prefix(system_prompt: str, query: str) -> str:
-    """Format a consistent prefix that ensures KV alignment across agents."""
-    return (
-        f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
-        f"{system_prompt}<|eot_id|>"
-        f"<|start_header_id|>user<|end_header_id|>\n\n"
-        f"Query: {query}\n\nPassages:\n"
-    )
+def format_agent_prefix(tokenizer, system_prompt: str, query: str) -> str:
+    """Format a consistent prefix using the model's own chat template."""
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Query: {query}\n\nPassages:\n"},
+    ]
+    # For many models, the 'system' role is supported.
+    # If not, we might need to fold it into the user prompt, but most modern ones support it.
+    return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)

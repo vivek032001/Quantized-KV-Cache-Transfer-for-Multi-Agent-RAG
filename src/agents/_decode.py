@@ -12,6 +12,17 @@ from src.kv_cache.injector import make_decode_position_ids
 from src.kv_cache.shapes import cache_total_len
 
 
+def _build_stop_ids(tok, eos_token_id: int) -> set:
+    """Build a set of stop token IDs that works across model architectures."""
+    stop = {eos_token_id}
+    # Try common end-of-turn tokens for various architectures
+    for special in ["<|eot_id|>", "<|im_end|>", "<end_of_turn>", "</s>"]:
+        tid = tok.convert_tokens_to_ids(special)
+        if tid is not None and tid != tok.unk_token_id:
+            stop.add(tid)
+    return stop
+
+
 @torch.inference_mode()
 def greedy_continue(
     model,
@@ -28,8 +39,7 @@ def greedy_continue(
     """
     if eos_token_id is None:
         eos_token_id = tok.eos_token_id
-    eot_id = tok.convert_tokens_to_ids("<|eot_id|>")
-    stop_ids = {eos_token_id, eot_id}
+    stop_ids = _build_stop_ids(tok, eos_token_id)
 
     device = model.device
     # Seed the loop by greedily picking the first token from the last logits
@@ -93,8 +103,7 @@ def greedy_continue_from_logits(
     these, append it to the cache via a 1-token forward, then loop.
     """
     eos = tok.eos_token_id
-    eot = tok.convert_tokens_to_ids("<|eot_id|>")
-    stop_ids = {eos, eot}
+    stop_ids = _build_stop_ids(tok, eos)
     device = model.device
 
     if temperature == 0.0:

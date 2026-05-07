@@ -27,8 +27,17 @@ SYSTEM_GENERATOR = (
 )
 
 
+def generic_chat(tokenizer, system: str, user: str) -> str:
+    """Render a chat prompt using the provided tokenizer's template."""
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+    return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+
+
 def llama3_chat(system: str, user: str) -> str:
-    """Render a Llama-3 chat prompt with assistant header open."""
+    """Fallback legacy formatter for Llama-3."""
     return (
         f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
         f"{system}<|eot_id|>"

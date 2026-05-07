@@ -17,6 +17,15 @@ def exact_match(pred: str, gold: str) -> float:
     return float(_normalize(pred) == _normalize(gold))
 
 
+def soft_match(pred: str, gold: str) -> float:
+    """Returns 1.0 if normalized gold is a substring of normalized pred."""
+    n_pred = _normalize(pred)
+    n_gold = _normalize(gold)
+    if not n_gold:
+        return 0.0
+    return float(n_gold in n_pred)
+
+
 def f1_score(pred: str, gold: str) -> float:
     p_toks = _normalize(pred).split()
     g_toks = _normalize(gold).split()

@@ -28,11 +28,13 @@ def run_retriever(query: str, docs: List[str]) -> Tuple[KVSlice, dict]:
     docs_block = "\n\n".join(f"[{i + 1}] {d}" for i, d in enumerate(docs))
     
     from src.agents.common import format_agent_prefix
-    prefix = format_agent_prefix(SYSTEM_RETRIEVER, query)
+    prefix = format_agent_prefix(tok, SYSTEM_RETRIEVER, query)
     
     prefix_ids = tok(prefix, add_special_tokens=False).input_ids
     docs_ids = tok(docs_block, add_special_tokens=False).input_ids
-    suffix_ids = tok("\n<|eot_id|>", add_special_tokens=False).input_ids
+    # Suffix can just be a newline or EOT if the model needs it to close the 'user' block
+    # For many models, the assistant header is already in the prefix if add_generation_prompt=True
+    suffix_ids = tok("\n", add_special_tokens=False).input_ids
 
     ids = prefix_ids + docs_ids + suffix_ids
     enc = {"input_ids": torch.tensor([ids], device=model.device)}

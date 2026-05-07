@@ -22,7 +22,8 @@ def run_rewriter(question: str, prior_eval_feedback: Optional[str] = None) -> st
     user = f"Question: {question}"
     if prior_eval_feedback:
         user += f"\n\nPrior evaluator feedback (the previous retrieval was insufficient): {prior_eval_feedback}\n\nRewrite the query to fix this."
-    prompt = llama3_chat(SYSTEM_REWRITER, user)
+    from src.agents.prompts import generic_chat
+    prompt = generic_chat(tok, SYSTEM_REWRITER, user)
     enc = tok(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
     with torch.inference_mode():
         out = model.generate(

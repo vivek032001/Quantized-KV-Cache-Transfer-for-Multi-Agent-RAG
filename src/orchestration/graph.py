@@ -24,36 +24,41 @@ def node_rewrite(s: AgentState) -> AgentState:
 
 def node_retrieve(s: AgentState) -> AgentState:
     candidates = s.get("candidates")
+    # Use k from state if provided, else fallback to global TOP_K
+    k = s.get("k", TOP_K)
     if candidates:
         # HotpotQA distractor: 10 pre-supplied, rerank to top-k
-        s["docs"] = rerank_passages(s["rewritten_query"], candidates, k=TOP_K)
+        s["docs"] = rerank_passages(s["rewritten_query"], candidates, k=k)
     else:
         # Fallback: dense retrieval over a prebuilt index
         from src.retrieval.retriever_fn import dense_topk
         s["docs"] = dense_topk(s["rewritten_query"], k=TOP_K)
 
     if s["mode"] in {"fp16", "int4"}:
-        slice_, _ = run_retriever(s["rewritten_query"], s["docs"])
+        slice_, meta = run_retriever(s["rewritten_query"], s["docs"])
         s["doc_slice"] = slice_
+        s["doc_start"] = meta.get("doc_start", 0)
     else:
         s["doc_slice"] = None
     return s
 
 
 def node_evaluate(s: AgentState) -> AgentState:
-    if s["mode"] == "text":
+    mode = s.get("mode", "text")
+    if mode == "text":
         r = run_evaluator_text(s["rewritten_query"], s["docs"])
     else:
-        r = run_evaluator(s["rewritten_query"], s["doc_slice"], mode=s["mode"])
+        r = run_evaluator(s["rewritten_query"], s["doc_slice"], mode=mode, old_offset=s.get("doc_start", 0))
     s["eval_decision"] = r["decision"]
     s["eval_raw"] = r["raw"]
     return s
 
 
 def route_after_eval(s: AgentState) -> str:
+    max_iters = s.get("max_iters", MAX_ITERS)
     if s["eval_decision"] == "YES":
         return "generate"
-    if s.get("iteration", 0) >= MAX_ITERS:
+    if s.get("iteration", 0) >= max_iters:
         return "generate"   # fail-soft: generate from whatever docs we have
     return "rewrite"
 

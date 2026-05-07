@@ -10,11 +10,63 @@ from transformers import DynamicCache
 from .extractor import KVSlice
 
 
-def build_spliced_cache(prefix_cache: DynamicCache, doc: KVSlice) -> tuple:
-    """Concatenate doc.keys/values onto the right of every layer.
+def rotate_half(x):
+    """Rotates half the hidden dims of the input."""
+    x1 = x[..., : x.shape[-1] // 2]
+    x2 = x[..., x.shape[-1] // 2 :]
+    return torch.cat((-x2, x1), dim=-1)
+
+def apply_rotary_pos_emb(k, cos, sin):
+    """Applies RoPE to a key/value tensor."""
+    # k: [batch, heads, seq_len, head_dim]
+    # cos, sin: [1, 1, seq_len, head_dim]
+    return (k * cos) + (rotate_half(k) * sin)
+
+def rerotate_slice(doc: KVSlice, old_offset: int, new_offset: int, model) -> KVSlice:
+    """Corrects the RoPE rotation of a KV slice when moved to a new prefix length.
     
-    Returns a tuple of ( (k,v), (k,v), ... ) for each layer.
+    Llama-3 encodes absolute position in the KV cache. If a doc was prefilled
+    starting at 'old_offset' but is now being used starting at 'new_offset',
+    we must shift the rotation by (new_offset - old_offset).
     """
+    shift = new_offset - old_offset
+    if shift == 0:
+        return doc
+        
+    device = doc.keys[0].device
+    head_dim = doc.keys[0].shape[-1]
+    seq_len = doc.span_len
+    
+    # Get the rotary embedding parameters from the model (architecture-agnostic)
+    layer0 = model.model.layers[0]
+    attn = layer0.self_attn
+    rope = attn.rotary_emb
+    
+    with torch.no_grad():
+        # Correct call for transformers 4.46.x
+        # We only need the rotation for a single position: the 'shift'
+        # But for convenience we can just get the first 'shift + 1' and take the last one.
+        max_pos = abs(shift) + 1
+        p_ids = torch.tensor([[abs(shift)]], device=device)
+        shift_cos, shift_sin = rope(doc.keys[0], p_ids)
+        # shift_cos: [1,  head_dim] or [1, 1, 1, head_dim] depending on rope output
+        # Ensure it is [1, 1, 1, head_dim] for broadcasting with [batch, heads, seq, dim]
+        while len(shift_cos.shape) < 4:
+            shift_cos = shift_cos.unsqueeze(1)
+        while len(shift_sin.shape) < 4:
+            shift_sin = shift_sin.unsqueeze(1)
+
+    new_keys = []
+    for i in range(len(doc.keys)):
+        k = doc.keys[i]
+        # Apply the CONSTANT shift rotation to every token in the slice
+        k = apply_rotary_pos_emb(k, shift_cos, shift_sin)
+        new_keys.append(k)
+        
+    return KVSlice(keys=new_keys, values=doc.values, span_len=seq_len, dtype=doc.dtype, device=doc.device)
+
+def build_spliced_cache(prefix_cache: DynamicCache, doc: KVSlice) -> tuple:
+    """Concatenate doc.keys/values onto the right of every layer."""
     n_prefix = len(prefix_cache.key_cache)
     
     layers = []
@@ -24,8 +76,8 @@ def build_spliced_cache(prefix_cache: DynamicCache, doc: KVSlice) -> tuple:
         dk = doc.keys[i].to(pk.dtype).to(pk.device)
         dv = doc.values[i].to(pv.dtype).to(pv.device)
         
-        merged_k = torch.cat([pk, dk], dim=2).detach().clone()
-        merged_v = torch.cat([pv, dv], dim=2).detach().clone()
+        merged_k = torch.cat([pk, dk], dim=2)
+        merged_v = torch.cat([pv, dv], dim=2)
         layers.append((merged_k, merged_v))
         
     return tuple(layers)

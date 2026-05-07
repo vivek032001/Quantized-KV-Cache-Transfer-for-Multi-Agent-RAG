@@ -26,15 +26,23 @@ def _hotpot_distractor_candidates(ex: dict) -> list[str]:
     return [f"{t}. {' '.join(sents)}".strip() for t, sents in zip(titles, sentss)]
 
 
+def _2wiki_candidates(ex: dict) -> list[str]:
+    """2wiki-multihop-qa: context is a list of [title, sentences]."""
+    return [f"{t}. {' '.join(sents)}".strip() for t, sents in ex["context"]]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--condition", required=True, choices=["text", "fp16", "int4"])
-    ap.add_argument("--dataset", default="hotpot_qa", choices=["hotpot_qa", "natural_questions"])
+    ap.add_argument("--dataset", default="hotpot_qa", choices=["hotpot_qa", "natural_questions", "2wiki"])
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", default="results/runs")
+    ap.add_argument("--model", default="meta-llama/Meta-Llama-3-8B-Instruct")
     args = ap.parse_args()
 
+    from src.model_loader import set_model_id
+    set_model_id(args.model)
     set_seed(args.seed)
 
     if args.dataset == "hotpot_qa":
@@ -43,9 +51,18 @@ def main() -> None:
             "question": ex["question"],
             "answer": ex["answer"],
             "candidates": _hotpot_distractor_candidates(ex),
+            "gold_facts": ex["supporting_facts"],
+        } for ex in ds]
+    elif args.dataset == "2wiki":
+        ds = load_dataset("xanhho/2WikiMultihopQA", split=f"validation[:{args.n}]", trust_remote_code=True)
+        items = [{
+            "question": ex["question"],
+            "answer": ex["answer"],
+            "candidates": _2wiki_candidates(ex),
+            "gold_facts": ex["supporting_facts"],
         } for ex in ds]
     else:
-        # NQ: open-domain, single-hop. Pre-built FAISS index expected at data/faiss_index/.
+        # NQ: open-domain, single-hop.
         ds = load_dataset("natural_questions", split=f"validation[:{args.n}]", trust_remote_code=True)
         items = [{
             "question": ex["question"]["text"],
@@ -54,7 +71,8 @@ def main() -> None:
         } for ex in ds]
 
     graph = build_graph()
-    out_path = Path(args.out) / f"{args.condition}_{args.dataset}_{args.n}_seed{args.seed}.jsonl"
+    model_name = args.model.split("/")[-1]
+    out_path = Path(args.out) / f"{args.condition}_{args.dataset}_{model_name}_{args.n}_seed{args.seed}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     with out_path.open("w") as f:
@@ -86,6 +104,8 @@ def main() -> None:
                 "condition": args.condition,
                 "dataset": args.dataset,
                 "error": err,
+                "docs": state.get("docs", []),
+                "gold_facts": ex.get("gold_facts", []),
             }) + "\n")
             f.flush()
 
