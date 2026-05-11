@@ -1,0 +1,13 @@
+file,n,condition,dataset,em,f1,wall_mean_s,wall_p50_s,wall_p95_s,lat_per_iter_mean_s,vram_mean_mb,vram_peak_mb,approve_rate,rejection_rate,eval_fpr,retrieval_recall,iters_mean
+fp16_hotpot_qa_Meta-Llama-3-8B-Instruct_k100_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+fp16_hotpot_qa_Meta-Llama-3-8B-Instruct_k10_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+fp16_hotpot_qa_Meta-Llama-3-8B-Instruct_k20_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+fp16_hotpot_qa_Meta-Llama-3-8B-Instruct_k50_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+int4_hotpot_qa_Meta-Llama-3-8B-Instruct_k100_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+int4_hotpot_qa_Meta-Llama-3-8B-Instruct_k10_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+int4_hotpot_qa_Meta-Llama-3-8B-Instruct_k20_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+int4_hotpot_qa_Meta-Llama-3-8B-Instruct_k50_n500_seed42.jsonl,0,,,,,,,,,,,,,,,
+text_hotpot_qa_Meta-Llama-3-8B-Instruct_k100_n500_seed42.jsonl,500,text,hotpot_qa,0.37,0.182771181493619,4.083031808423344,3.824496660497971,6.573506100103255,4.083031808423344,6106.519701171875,6498.630859375,0.614,0.386,0.0,1.0,1.448
+text_hotpot_qa_Meta-Llama-3-8B-Instruct_k10_n500_seed42.jsonl,500,text,hotpot_qa,0.37,0.182771181493619,4.113987020186614,3.8429708319017664,6.644419543864204,4.113987020186614,6106.519701171875,6498.630859375,0.614,0.386,0.0,1.0,1.448
+text_hotpot_qa_Meta-Llama-3-8B-Instruct_k20_n500_seed42.jsonl,500,text,hotpot_qa,0.37,0.182771181493619,4.096015390716027,3.8229587745154276,6.586755931051448,4.096015390716027,6106.519701171875,6498.630859375,0.614,0.386,0.0,1.0,1.448
+text_hotpot_qa_Meta-Llama-3-8B-Instruct_k50_n500_seed42.jsonl,500,text,hotpot_qa,0.37,0.182771181493619,4.207950841491111,3.9183101049857214,6.8378578651812845,4.207950841491111,6106.519701171875,6498.630859375,0.614,0.386,0.0,1.0,1.448

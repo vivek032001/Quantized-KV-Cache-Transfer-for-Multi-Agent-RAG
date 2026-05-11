@@ -1,0 +1,6 @@
+condition: fp16
+description: |
+  Full-precision KV cache transfer between Retriever and Evaluator. Fast (no
+  re-prefill of docs) but inherits the Retriever's attention bias verbatim —
+  the Evaluator becomes mathematically blind to the same hallucinations the
+  Retriever would have missed.

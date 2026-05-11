@@ -1,0 +1,7 @@
+                   Model           Dataset  K     Condition      JCR
+Meta-Llama-3-8B-Instruct         hotpot_qa 10 FP16 (Biased) 0.788288
+Meta-Llama-3-8B-Instruct         hotpot_qa 10 INT4 (Rescue) 0.752000
+Mistral-7B-Instruct-v0.3         hotpot_qa 10 INT4 (Rescue) 0.869565
+       Qwen2-7B-Instruct         hotpot_qa 10 INT4 (Rescue) 0.718232
+Meta-Llama-3-8B-Instruct natural_questions 10 INT4 (Rescue) 0.588000
+Meta-Llama-3-8B-Instruct natural_questions 20 FP16 (Biased) 0.550459

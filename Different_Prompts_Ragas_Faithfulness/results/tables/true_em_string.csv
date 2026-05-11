@@ -1,0 +1,5 @@
+file,condition,dataset,n,insufficient_pct,em_strict_pct,em_substring_pct,em_smart_pct,em_token_recall_pct
+fp16_hotpot_qa_1000_seed42.jsonl,fp16,hotpot_qa,1000,17.9000,5.8000,50.7000,49.7000,49.6000
+int4_hotpot_qa_1000_seed42.jsonl,int4,hotpot_qa,1000,18.0000,5.7000,50.0000,49.2000,49.1000
+text_hotpot_qa_1000_seed42.jsonl,text,hotpot_qa,1000,17.4000,5.8000,51.1000,50.1000,50.1000
+text_hotpot_qa_500_seed42.jsonl,text,hotpot_qa,500,17.2000,6.4000,52.2000,51.4000,51.6000

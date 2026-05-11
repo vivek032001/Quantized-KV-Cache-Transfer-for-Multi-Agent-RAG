@@ -1,0 +1,4 @@
+condition: text
+description: |
+  Text-passing baseline. Each agent re-prefills the full context. Slow, but the
+  Evaluator sees the docs with its own attention bias only — no inheritance.

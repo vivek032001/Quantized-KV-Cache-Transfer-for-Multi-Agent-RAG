@@ -1,0 +1,30 @@
+model:
+  name: meta-llama/Meta-Llama-3-8B-Instruct
+  dtype: bfloat16
+  device_map: auto
+  load_in_4bit: true      # Enabled for memory efficiency
+  attn_implementation: sdpa
+
+retrieval:
+  embed_model: BAAI/bge-small-en-v1.5
+  top_k: 5
+
+eval:
+  max_new_tokens: 64
+  temperature: 0.0
+  jcr_temperature: 0.7
+  jcr_n_reps: 5
+
+generation:
+  max_new_tokens: 128
+  temperature: 0.0
+
+orchestration:
+  max_iters: 2
+
+paths:
+  data_dir: data
+  faiss_dir: data/faiss_index
+  results_dir: results
+
+seed: 42
