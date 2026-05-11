@@ -16,7 +16,7 @@ Because this project was split among three collaborators testing different aspec
    - **Methodology**: An experimental variation we tested where both the Retriever and the Evaluator use the *same foundational prompt* (Homogeneous Architecture). 
    - **Focus**: Testing if unifying the prompt context optimizes end-to-end RAG system accuracy (Exact Match / F1) and operational efficiency (Latency/VRAM scaling), while evaluating the "Lost in the Middle" effect as retrieval depth ($K$) increases.
 
-3. **`Different_Prompts_Ragas/`**
+3. **`Different_Prompts_Ragas_Faithfulness/`**
    - **Methodology**: Identical adversarial prompt setup as `Different_Prompts` (the base method), but specifically hooked into the **Ragas Evaluation Framework**.
    - **Focus**: Measuring advanced LLM-as-a-judge metrics, specifically **Faithfulness** and **Answer Relevance**, to see how cache transfer and quantization noise affect hallucination and factual grounding.
 
