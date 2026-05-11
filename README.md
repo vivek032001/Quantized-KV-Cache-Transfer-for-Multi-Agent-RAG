@@ -20,6 +20,12 @@ Because this project was split among three collaborators testing different aspec
    - **Methodology**: Identical adversarial prompt setup as `Different_Prompts` (the base method), but specifically hooked into the **Ragas Evaluation Framework**.
    - **Focus**: Measuring advanced LLM-as-a-judge metrics, specifically **Faithfulness** and **Answer Relevance**, to see how cache transfer and quantization noise affect hallucination and factual grounding.
 
+## Datasets Used
+
+This project evaluates the RAG system using two standard benchmarks to measure different vectors of attention bias:
+- **[HotpotQA](https://huggingface.co/datasets/hotpot_qa)**: A dataset with multi-hop questions requiring reasoning over multiple Wikipedia articles. Used to test the model's ability to retain focus across complex distractor contexts.
+- **[Natural Questions (NQ)](https://huggingface.co/datasets/google-research-datasets/natural_questions)**: Open-domain questions from Google Search logs. Used to measure the severity of Attention Blindness when the system encounters highly variable, real-world queries.
+
 ## Quick Start
 Each folder acts as its own self-contained experimental environment with its own set of execution scripts (e.g., `run_parallel.sh`, `run_master_rescue.sh`). 
 
