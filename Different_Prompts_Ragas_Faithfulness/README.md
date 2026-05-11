@@ -25,6 +25,10 @@ export OPENAI_API_KEY=sk-xxx
 - **`experiments/run_condition.py`**: The entry point for the sweeps.
 - **`experiments/score_runs.py`**: Extended to utilize the Ragas framework, piping the generated answers through `evaluate_faithfulness_relevance`.
 
-## Where to find the results
-- **Execution Output**: Raw evaluation JSONs (and diagnostic logs like `ragas_diag.log`) will be generated in `results/ragas_runs/` or the `results/` folder.
-- **Metric Summaries**: The final CSV files containing average Faithfulness and Relevance scores across `text`, `fp16`, and `int4` conditions will be placed in `results/tables/`.
+## How to Run the Code
+- **Launch a Faithfulness Sweep**: Run `python -m experiments.run_condition --condition <text|fp16|int4>` to run the baseline generations.
+- **Run Ragas Evaluation**: Run `python -m experiments.score_runs` (which invokes `ragas_runner.py`) to process the generations through the LLM-as-a-judge Faithfulness pipeline.
+
+## Where to View Outputs and Latest Tables
+- **Raw Outputs**: Initial generation JSONL files are stored in `results/runs/`. Ragas-specific evaluation logs (like `ragas_diag.log`) and raw Ragas JSON objects are stored in `results/ragas_runs/` (or the base `results/` folder depending on the execution script).
+- **The Latest Tables**: Once the Ragas evaluation is completed, the aggregated Faithfulness and Answer Relevance CSV reports will be saved to **`results/tables/`**.

@@ -19,6 +19,11 @@ The primary goal of this variation is to see if unifying the prompts improves th
 2. **`fp16`**: Full-precision cache transfer. The Retriever's cache is passed directly to the Evaluator.
 3. **`int4`**: Quantized cache transfer. The KV-cache is quantized to 4-bit and dequantized before being used by the Evaluator, simulating a low-bandwidth transfer.
 
-## Where to find the results
-- **Raw Logs**: Output as JSONL files in the `results/runs/` directory (e.g., `fp16_hotpot_qa_Meta-Llama-3-8B-Instruct_k10_n500_seed42.jsonl`).
-- **Aggregated Tables**: Computed via the scoring scripts and output as CSV files in the `results/tables/` directory (e.g., `final_base_scores.csv`).
+## How to Run the Code
+- **Launch a Benchmark Sweep**: Run `bash run_parallel.sh` or `bash continue_all.sh` to automatically loop through models, datasets, and K-values across all available GPUs.
+- **Run a Specific Condition**: Execute `python -m experiments.run_condition --condition <text|fp16|int4> --model <model_name> --dataset <hotpot_qa|natural_questions> -k <10|20|50|100>`
+- **Generate Final Tables**: Run `python -m experiments.score_runs` to process the JSONL outputs into aggregated CSV files.
+
+## Where to View Outputs and Latest Tables
+- **Raw Outputs**: As the code runs, it generates line-by-line JSON objects stored in the `results/runs/` directory (e.g., `fp16_hotpot_qa_Meta-Llama-3-8B-Instruct_k10_n500_seed42.jsonl`). Each line contains the Exact Match, F1, latency, and VRAM for a single question.
+- **The Latest Table**: The definitive, final aggregated results for this variation are located in **`results/tables/final_base_scores.csv`**. This table contains the final end-to-end RAG baseline metrics.
