@@ -72,5 +72,4 @@ python -m experiments.ablate_doc_count     # k = {1, 3, 5, 8}
 
 ## See also
 
-- Plan: `/Users/vivekg/.claude/plans/so-i-want-to-lucky-hejlsberg.md`
 - Critical canary test: `tests/test_injector_positions.py` — must pass before any other result is meaningful.
