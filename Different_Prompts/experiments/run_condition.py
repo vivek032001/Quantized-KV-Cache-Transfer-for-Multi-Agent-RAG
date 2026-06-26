@@ -28,7 +28,8 @@ def _hotpot_distractor_candidates(ex: dict) -> list[str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--condition", required=True, choices=["text", "fp16", "int4"])
+    ap.add_argument("--condition", required=True,
+                    choices=["text", "fp16", "int4", "gauss_matched", "dropout_matched", "int8"])
     ap.add_argument("--dataset", default="hotpot_qa", choices=["hotpot_qa", "natural_questions", "2wiki"])
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--seed", type=int, default=42)
@@ -105,6 +106,9 @@ def main() -> None:
                 "pred": pred,
                 "iters": state.get("iteration", 0),
                 "decision": state.get("eval_decision"),
+                "p_yes": state.get("eval_p_yes"),
+                "p_no": state.get("eval_p_no"),
+                "margin": state.get("eval_margin"),
                 "wall_s": t1 - t0,
                 "peak_vram_mb": gpu_mem_peak(),
                 "condition": args.condition,

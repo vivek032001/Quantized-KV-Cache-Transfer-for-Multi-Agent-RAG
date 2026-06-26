@@ -34,27 +34,29 @@ def rerotate_slice(doc: KVSlice, old_offset: int, new_offset: int, model) -> KVS
         return doc
         
     device = doc.keys[0].device
-    head_dim = doc.keys[0].shape[-1]
+    dtype = doc.keys[0].dtype
     seq_len = doc.span_len
-    
-    # Get the rotary embedding parameters from the model (architecture-agnostic)
-    layer0 = model.model.layers[0]
-    attn = layer0.self_attn
-    rope = attn.rotary_emb
-    
+
+    # Build the constant shift rotation directly from the rotary embedding's
+    # inv_freq buffer. We deliberately do NOT call rope.forward(): its signature
+    # differs across architectures in transformers 4.44 (Llama-3 expects
+    # position_ids and returns [1, seq, dim]; Qwen2's legacy path treats the
+    # second arg as seq_len and returns [seq, dim], which corrupted the batch
+    # dimension). inv_freq is a stable buffer on every RoPE module.
+    rope = model.model.layers[0].self_attn.rotary_emb
+    inv_freq = getattr(rope, "inv_freq", None)
+    if inv_freq is None:  # some versions hold rotary_emb at the model level
+        inv_freq = model.model.rotary_emb.inv_freq
+
     with torch.no_grad():
-        # Correct call for transformers 4.46.x
-        # We only need the rotation for a single position: the 'shift'
-        # But for convenience we can just get the first 'shift + 1' and take the last one.
-        max_pos = abs(shift) + 1
-        p_ids = torch.tensor([[abs(shift)]], device=device)
-        shift_cos, shift_sin = rope(doc.keys[0], p_ids)
-        # shift_cos: [1,  head_dim] or [1, 1, 1, head_dim] depending on rope output
-        # Ensure it is [1, 1, 1, head_dim] for broadcasting with [batch, heads, seq, dim]
-        while len(shift_cos.shape) < 4:
-            shift_cos = shift_cos.unsqueeze(1)
-        while len(shift_sin.shape) < 4:
-            shift_sin = shift_sin.unsqueeze(1)
+        inv_freq = inv_freq.to(device=device, dtype=torch.float32)   # [head_dim/2]
+        # Signed shift so negative offsets rotate the correct direction.
+        pos = torch.tensor([float(shift)], device=device)            # [1]
+        freqs = torch.outer(pos, inv_freq)                           # [1, head_dim/2]
+        emb = torch.cat([freqs, freqs], dim=-1)                      # [1, head_dim]
+        # [1, 1, 1, head_dim] -> broadcasts over [batch, heads, seq, head_dim]
+        shift_cos = emb.cos()[None, None].to(dtype)
+        shift_sin = emb.sin()[None, None].to(dtype)
 
     new_keys = []
     for i in range(len(doc.keys)):

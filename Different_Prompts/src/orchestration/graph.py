@@ -15,6 +15,10 @@ from src.retrieval.retriever_fn import rerank_passages
 MAX_ITERS = 2  # Allow for repair loops
 TOP_K = 20      # High pressure retrieval as requested
 
+# Any mode other than 'text' transfers a cache slice from the retriever and
+# routes through run_evaluator_cross (fp16 = unperturbed; the rest are noised).
+CACHE_MODES = {"fp16", "int4", "gauss_matched", "dropout_matched", "int8"}
+
 
 def node_rewrite(s: AgentState) -> AgentState:
     s["rewritten_query"] = run_rewriter(s["question"], s.get("eval_raw"))
@@ -39,7 +43,7 @@ def node_retrieve(s: AgentState) -> AgentState:
         s["candidate_a"] = s["docs"][0] if s["docs"] else "N/A"
         s["candidate_b"] = "N/A"
 
-    if s["mode"] in {"fp16", "int4"}:
+    if s["mode"] in CACHE_MODES:
         # Retriever only processes Candidate A for cache transfer
         slice_, meta = run_retriever(s["rewritten_query"], [s["candidate_a"]])
         s["doc_slice"] = slice_
@@ -73,6 +77,10 @@ def node_evaluate(s: AgentState) -> AgentState:
     s["latency_ttft"] = t1 - t0 # Approximate TTFT as total eval time for now
     s["eval_decision"] = r["decision"]
     s["eval_raw"] = r["raw"]
+    # Continuous decision DV (fragility analysis): P(YES), P(NO), margin.
+    s["eval_p_yes"] = r.get("p_yes")
+    s["eval_p_no"] = r.get("p_no")
+    s["eval_margin"] = r.get("margin")
     
     # Calculate SC (Selection Consistency) - Simplified: 1.0 if YES, 0.0 if NO
     s["sc_consistency"] = 1.0 if r["decision"] == "YES" else 0.0

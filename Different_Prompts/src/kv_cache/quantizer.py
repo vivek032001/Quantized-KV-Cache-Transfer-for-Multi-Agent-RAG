@@ -95,28 +95,94 @@ def quantized_bytes(q: QuantizedKVSlice) -> int:
         total += qk_l.numel() + qv_l.numel()
         # fp32 absmax scales: orig_numel / blocksize per K and per V
         total += sk_l.absmax.numel() * 4 + sv_l.absmax.numel() * 4
+    return total
 
 def apply_quantization_rescue(kv_cache: tuple, mode='int4') -> tuple:
     """Rescue mechanism: Introduce stochastic noise via 4-bit quantization.
-    
+
     This breaks the Retriever's attention bias by 'blurring' the inherited weights.
     Input kv_cache is a tuple of (k, v) tuples per layer.
+
+    Kept for backward compatibility; delegates to apply_cache_perturbation.
     """
+    return apply_cache_perturbation(kv_cache, mode=mode)
+
+
+# ---------------------------------------------------------------------------
+# Matched-magnitude perturbation controls.
+#
+# The central scientific question is whether the INT4 "rescue" is specific to
+# quantization or is just generic noise of a given magnitude destabilizing
+# fragile (low-margin) decisions. To answer it, we perturb the transferred
+# cache with NON-quantization noise calibrated to the SAME mean-squared error
+# as the INT4 dequantization round-trip, per tensor. If matched Gaussian noise
+# reproduces the rescue, the effect is generic (H2); if INT4 specifically beats
+# matched Gaussian, quantization structure matters (H1).
+# ---------------------------------------------------------------------------
+
+PERTURB_MODES = ("int4", "gauss_matched", "dropout_matched", "int8")
+
+
+def _int4_roundtrip(t: torch.Tensor) -> torch.Tensor:
+    q, state = quantize_4bit(t.detach().contiguous())
+    return dequantize_4bit(q, state).view_as(t).to(t.dtype)
+
+
+def _int4_mse(t: torch.Tensor) -> torch.Tensor:
+    """Per-tensor MSE introduced by the INT4 round-trip (the noise magnitude)."""
+    dq = _int4_roundtrip(t).float()
+    return torch.mean((dq - t.float()) ** 2)
+
+
+def _gauss_matched(t: torch.Tensor) -> torch.Tensor:
+    """Additive Gaussian noise with variance == INT4 round-trip MSE."""
+    mse = _int4_mse(t)
+    noise = torch.randn_like(t.float()) * torch.sqrt(mse.clamp_min(0))
+    return (t.float() + noise).to(t.dtype)
+
+
+def _dropout_matched(t: torch.Tensor) -> torch.Tensor:
+    """Randomly zero a fraction p of entries, with p chosen so the induced MSE
+    (= p * E[t^2]) matches the INT4 round-trip MSE."""
+    mse = _int4_mse(t)
+    msq = torch.mean(t.float() ** 2) + 1e-12
+    p = float((mse / msq).clamp(0.0, 1.0))
+    mask = (torch.rand_like(t.float()) > p).to(t.float())
+    return (t.float() * mask).to(t.dtype)
+
+
+def _int8_roundtrip(t: torch.Tensor) -> torch.Tensor:
+    """Symmetric per-tensor INT8 round-trip (a milder-quantization dose point)."""
+    tf = t.float()
+    scale = tf.abs().max().clamp_min(1e-8) / 127.0
+    q = torch.clamp(torch.round(tf / scale), -127, 127)
+    return (q * scale).to(t.dtype)
+
+
+def apply_cache_perturbation(kv_cache: tuple, mode: str = "int4") -> tuple:
+    """Perturb a transferred KV cache, per layer.
+
+    Modes:
+      'fp16'            : pass-through (no perturbation).
+      'int4'            : NF4 quantize/dequantize round-trip (the rescue).
+      'int8'            : milder INT8 round-trip (dose-response point).
+      'gauss_matched'   : additive Gaussian noise matched to the INT4 MSE.
+      'dropout_matched' : random zeroing matched to the INT4 MSE.
+
+    Input kv_cache is a tuple of (k, v) tensor pairs per layer, each
+    [batch, heads, seq, dim]. Returns a tuple of the same structure.
+    """
+    fns = {
+        "int4": _int4_roundtrip,
+        "int8": _int8_roundtrip,
+        "gauss_matched": _gauss_matched,
+        "dropout_matched": _dropout_matched,
+    }
+    if mode == "fp16":
+        return tuple(kv_cache)
+    if mode not in fns:
+        raise ValueError(f"unknown perturbation mode {mode!r}; "
+                         f"expected one of {('fp16',) + tuple(fns)}")
+    fn = fns[mode]
     with torch.inference_mode():
-        new_cache = []
-        for layer in kv_cache:
-            k, v = layer # Tensors are [batch, heads, seq, dim]
-            
-            if mode == 'int4':
-                # Apply 4-bit quantization to the K and V tensors
-                q_k, state_k = quantize_4bit(k.detach().contiguous())
-                q_v, state_v = quantize_4bit(v.detach().contiguous())
-                
-                # Dequantize back to the model's hidden_dim for the forward pass
-                k_final = dequantize_4bit(q_k, state_k).to(k.dtype)
-                v_final = dequantize_4bit(q_v, state_v).to(v.dtype)
-            else:
-                k_final, v_final = k, v
-                
-            new_cache.append((k_final, v_final))
-        return tuple(new_cache)
+        return tuple((fn(k), fn(v)) for k, v in kv_cache)
