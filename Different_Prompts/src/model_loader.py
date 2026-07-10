@@ -12,11 +12,24 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 _CURRENT_MODEL_ID = "meta-llama/Meta-Llama-3-8B-Instruct"
 _CURRENT_DEVICE = "cuda:0"
 _CURRENT_LOAD_IN_4BIT = False
+_CURRENT_ATTN_IMPL = "sdpa"
 
 
 def set_model_id(model_id: str):
     global _CURRENT_MODEL_ID
     _CURRENT_MODEL_ID = model_id
+
+
+def set_attn_implementation(impl: str):
+    """'sdpa' (default, fast) or 'eager' (required for output_attentions).
+
+    Must be called BEFORE the first get_model_and_tokenizer() — the loader is
+    an lru_cache singleton, so a later change won't reload the model.
+    """
+    global _CURRENT_ATTN_IMPL
+    if impl not in {"sdpa", "eager"}:
+        raise ValueError(f"attn implementation must be 'sdpa' or 'eager', got {impl!r}")
+    _CURRENT_ATTN_IMPL = impl
 
 
 def set_device(device: str):
@@ -58,7 +71,7 @@ def get_model_and_tokenizer(
     kwargs = dict(
         torch_dtype=torch_dtype,
         device_map=device_map,
-        attn_implementation="sdpa",
+        attn_implementation=_CURRENT_ATTN_IMPL,
         token=token,
     )
     if load_in_4bit:

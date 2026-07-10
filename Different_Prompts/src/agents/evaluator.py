@@ -1,9 +1,10 @@
 """Evaluator agent — the place where the bias hypothesis is tested.
 
-Three modes:
+Four modes:
   - 'text': re-prefill the entire context (slow, baseline)
   - 'fp16': consume Retriever's KV slice directly (fast, biased)
   - 'int4': NF4-quantize+dequantize the slice before splicing (fast + regularized)
+  - 'noise': additive Gaussian noise matched to the NF4 error (control for int4)
 """
 from typing import List
 
@@ -14,8 +15,79 @@ from src.agents._decode import greedy_continue_from_logits
 from src.agents.prompts import EVAL_TAIL, SYSTEM_EVALUATOR, SYSTEM_CRITICAL_JUDGE, llama3_chat
 from src.kv_cache.extractor import KVSlice
 from src.kv_cache.injector import build_spliced_cache, make_position_ids, rerotate_slice
-from src.kv_cache.quantizer import dequantize_slice, quantize_slice, apply_quantization_rescue
+from src.kv_cache.quantizer import (
+    dequantize_slice,
+    gaussian_noise_slice,
+    quantize_slice,
+    selective_quantize_slice,
+)
 from src.model_loader import get_model_and_tokenizer
+from src.utils.spec import parse_layer_spec
+
+CACHE_MODES = {"fp16", "int4", "noise"}
+
+
+def _apply_condition(
+    doc_slice: KVSlice,
+    mode: str,
+    blocksize: int = 64,
+    rescue_target: str = "kv",
+    rescue_layers=None,
+) -> KVSlice:
+    """Transform the transferred slice per experimental condition.
+
+    rescue_target/rescue_layers restrict WHICH tensors get perturbed (mechanism
+    ablations): 'k'/'v'/'kv' and a layer spec ("0-7", [0,1], None=all).
+    """
+    if mode == "fp16":
+        return doc_slice
+    layers = parse_layer_spec(rescue_layers, n_layers=len(doc_slice.keys))
+    if mode == "int4":
+        if rescue_target == "kv" and layers is None:
+            return dequantize_slice(quantize_slice(doc_slice, blocksize=blocksize))
+        return selective_quantize_slice(
+            doc_slice, blocksize=blocksize, target=rescue_target, layers=layers
+        )
+    if mode == "noise":
+        return gaussian_noise_slice(
+            doc_slice, blocksize=blocksize, target=rescue_target, layers=layers
+        )
+    raise ValueError(f"unknown cache mode: {mode!r}")
+
+
+def _decision_distribution(logits: torch.Tensor, tok, top_k: int = 20) -> dict:
+    """Summarize the judge's next-token distribution at the decision position.
+
+    Returns P(YES) and P(NO) (summed over common tokenizations) plus the top-k
+    (id, logprob) pairs so downstream analysis can compute divergences without
+    storing the full vocab. This turns the binary decision into a continuous
+    signal — far more statistical power per question than YES/NO alone.
+    """
+    logprobs = torch.log_softmax(logits.float(), dim=-1)
+
+    def _first_ids(variants) -> list:
+        ids = set()
+        for v in variants:
+            enc = tok(v, add_special_tokens=False).input_ids
+            if enc:
+                ids.add(enc[0])
+        return sorted(ids)
+
+    yes_ids = _first_ids(["YES", " YES", "Yes", " Yes", "yes", " yes"])
+    no_ids = _first_ids(["NO", " NO", "No", " No", "no", " no"])
+
+    def _prob(ids: list) -> float:
+        if not ids:
+            return 0.0
+        return float(torch.logsumexp(logprobs[ids], dim=0).exp())
+
+    top = torch.topk(logprobs, min(top_k, logprobs.shape[-1]))
+    return {
+        "p_yes": _prob(yes_ids),
+        "p_no": _prob(no_ids),
+        "top_ids": top.indices.tolist(),
+        "top_logprobs": [round(float(x), 4) for x in top.values],
+    }
 
 def format_agent_prefix(tokenizer, system_prompt: str, query: str) -> str:
     """Format a consistent prefix using the model's own chat template."""
@@ -46,32 +118,16 @@ def run_evaluator(
     blocksize: int = 64,
     max_new_tokens: int = 32,
     temperature: float = 0.0,
+    rescue_target: str = "kv",
+    rescue_layers=None,
 ) -> dict:
-    """Evaluator with KV cache transfer. mode in {'fp16', 'int4'}."""
-    if mode not in {"fp16", "int4"}:
+    """Evaluator with KV cache transfer. mode in {'fp16', 'int4', 'noise'}."""
+    if mode not in CACHE_MODES:
         raise ValueError(f"run_evaluator does not handle mode={mode!r}; use run_evaluator_text")
 
     model, tok = get_model_and_tokenizer()
-
-    if mode == "int4":
-        layers = []
-        for k, v in zip(doc_slice.keys, doc_slice.values):
-            layers.append((k, v))
-        
-        rescued_tuple = apply_quantization_rescue(tuple(layers), mode='int4')
-        
-        new_keys, new_values = [], []
-        for rk, rv in rescued_tuple:
-            new_keys.append(rk)
-            new_values.append(rv)
-        
-        doc_slice = KVSlice(
-            keys=new_keys, 
-            values=new_values, 
-            span_len=doc_slice.span_len, 
-            dtype=doc_slice.dtype, 
-            device=doc_slice.device
-        )
+    doc_slice = _apply_condition(doc_slice, mode, blocksize=blocksize,
+                                 rescue_target=rescue_target, rescue_layers=rescue_layers)
 
     # 1) prefill prefix
     prefix_str = _eval_prefix(tok, query)
@@ -104,13 +160,14 @@ def run_evaluator(
             use_cache=True,
         )
     bootstrap_logits = out.logits[0, -1]
+    decision_probs = _decision_distribution(bootstrap_logits, tok)
 
     # 5) decode
     text = greedy_continue_from_logits(
         model, tok, out.past_key_values, bootstrap_logits,
         max_new_tokens=max_new_tokens, temperature=temperature,
     )
-    return {"decision": _parse_decision(text), "raw": text}
+    return {"decision": _parse_decision(text), "raw": text, "decision_probs": decision_probs}
 
 
 def run_evaluator_text(
@@ -124,9 +181,9 @@ def run_evaluator_text(
     prefix_str = _eval_prefix(tok, query)
     docs_block = "\n\n".join(f"[{i + 1}] {d}" for i, d in enumerate(docs))
     tail_str = _eval_tail(tok)
-    
+
     full_prompt = prefix_str + docs_block + tail_str
-    
+
     enc = tok(full_prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
     with torch.inference_mode():
         out = model.generate(
@@ -135,10 +192,14 @@ def run_evaluator_text(
             do_sample=temperature > 0.0,
             temperature=temperature if temperature > 0.0 else 1.0,
             pad_token_id=tok.eos_token_id,
+            return_dict_in_generate=True,
+            output_scores=True,
         )
-    new_tokens = out[0, enc.input_ids.shape[1]:]
+    new_tokens = out.sequences[0, enc.input_ids.shape[1]:]
     text = tok.decode(new_tokens, skip_special_tokens=True)
-    return {"decision": _parse_decision(text), "raw": text}
+    # scores[0] = logits for the first generated token — the decision position
+    decision_probs = _decision_distribution(out.scores[0][0], tok) if out.scores else None
+    return {"decision": _parse_decision(text), "raw": text, "decision_probs": decision_probs}
 
 
 def run_evaluator_cross(
@@ -150,20 +211,16 @@ def run_evaluator_cross(
     blocksize: int = 64,
     max_new_tokens: int = 32,
     temperature: float = 0.0,
+    rescue_target: str = "kv",
+    rescue_layers=None,
 ) -> dict:
     """Evaluator with Cross-Candidate Interaction: Cache(A) + Text(B)."""
-    model, tok = get_model_and_tokenizer()
+    if mode not in CACHE_MODES:
+        raise ValueError(f"run_evaluator_cross does not handle mode={mode!r}; use run_evaluator_text")
 
-    if mode == "int4":
-        layers = []
-        for k, v in zip(doc_slice_a.keys, doc_slice_a.values):
-            layers.append((k, v))
-        rescued_tuple = apply_quantization_rescue(tuple(layers), mode='int4')
-        new_keys, new_values = [], []
-        for rk, rv in rescued_tuple:
-            new_keys.append(rk)
-            new_values.append(rv)
-        doc_slice_a = KVSlice(keys=new_keys, values=new_values, span_len=doc_slice_a.span_len, dtype=doc_slice_a.dtype, device=doc_slice_a.device)
+    model, tok = get_model_and_tokenizer()
+    doc_slice_a = _apply_condition(doc_slice_a, mode, blocksize=blocksize,
+                                   rescue_target=rescue_target, rescue_layers=rescue_layers)
 
     # 1) prefill prefix
     prefix_str = _eval_prefix(tok, query)
@@ -197,9 +254,10 @@ def run_evaluator_cross(
             use_cache=True,
         )
     bootstrap_logits = out.logits[0, -1]
+    decision_probs = _decision_distribution(bootstrap_logits, tok)
 
     text = greedy_continue_from_logits(
         model, tok, out.past_key_values, bootstrap_logits,
         max_new_tokens=max_new_tokens, temperature=temperature,
     )
-    return {"decision": _parse_decision(text), "raw": text}
+    return {"decision": _parse_decision(text), "raw": text, "decision_probs": decision_probs}

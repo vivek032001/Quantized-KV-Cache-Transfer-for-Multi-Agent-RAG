@@ -28,14 +28,33 @@ def _hotpot_distractor_candidates(ex: dict) -> list[str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--condition", required=True, choices=["text", "fp16", "int4"])
+    ap.add_argument("--condition", required=True, choices=["text", "fp16", "int4", "noise"])
     ap.add_argument("--dataset", default="hotpot_qa", choices=["hotpot_qa", "natural_questions", "2wiki"])
     ap.add_argument("--n", type=int, default=200)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", default="results/runs")
     ap.add_argument("--model", default="meta-llama/Meta-Llama-3-8B-Instruct")
-    ap.add_argument("--k", type=int, default=5)
+    ap.add_argument("--k", type=int, default=5,
+                    help="NOTE: in cross-candidate mode the judge only ever sees "
+                         "candidates A and B, so k changes the rerank pool / generator "
+                         "context but NOT the judge input. Do not report a k-sweep of "
+                         "judge metrics from this script.")
     ap.add_argument("--gpu", type=int, default=0)
+    ap.add_argument("--cache-candidate", default="a", choices=["a", "b"],
+                    help="Which candidate is transferred as KV cache. 'a' (default) = "
+                         "top-ranked doc cached, runner-up as text. 'b' = swap control: "
+                         "runner-up cached, top doc as text. If cache transfer biases "
+                         "the judge toward cached content, 'b' must shift decisions "
+                         "the opposite way.")
+    ap.add_argument("--blocksize", type=int, default=64,
+                    help="NF4 blocksize for int4/noise conditions")
+    ap.add_argument("--rescue-target", default="kv", choices=["kv", "k", "v"],
+                    help="Mechanism ablation: perturb keys only ('k', moves WHERE "
+                         "attention goes), values only ('v', moves WHAT is read out), "
+                         "or both ('kv', default = original behavior).")
+    ap.add_argument("--rescue-layers", default="all",
+                    help="Mechanism ablation: layer spec for selective rescue, e.g. "
+                         "'0-7' or '0-7,16,24-31'. Default 'all' = original behavior.")
     args = ap.parse_args()
 
     from src.model_loader import set_model_id, set_device, set_load_in_4bit
@@ -47,9 +66,10 @@ def main() -> None:
     if config_path.exists():
         with open(config_path, "r") as f:
             config = yaml.safe_load(f)
-        set_load_in_4bit(config.get("model", {}).get("load_in_4bit", True))
+        set_load_in_4bit(config.get("model", {}).get("load_in_4bit", False))
     else:
-        set_load_in_4bit(True)
+        # bf16 weights by default: 4-bit weights confound the cache-precision manipulation
+        set_load_in_4bit(False)
 
     set_seed(args.seed)
 
@@ -75,7 +95,12 @@ def main() -> None:
     graph = build_graph()
     model_name_safe = args.model.split("/")[-1]
     # We include K in the filename to avoid collisions
-    out_path = Path(args.out) / f"{args.condition}_{args.dataset}_{model_name_safe}_k{args.k}_n{args.n}_seed{args.seed}.jsonl"
+    from src.utils.spec import layer_spec_tag
+    swap_tag = "" if args.cache_candidate == "a" else "_swapB"
+    target_tag = "" if args.rescue_target == "kv" else f"_rt-{args.rescue_target}"
+    layers_tag = layer_spec_tag(args.rescue_layers)
+    tags = f"{swap_tag}{target_tag}{layers_tag}"
+    out_path = Path(args.out) / f"{args.condition}{tags}_{args.dataset}_{model_name_safe}_k{args.k}_n{args.n}_seed{args.seed}.jsonl"
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     print(f"Running {args.condition} on {args.dataset} (k={args.k}) -> {out_path}")
@@ -90,6 +115,10 @@ def main() -> None:
                     "mode": args.condition,
                     "candidates": ex.get("candidates"),
                     "k": args.k,
+                    "cache_candidate": args.cache_candidate,
+                    "blocksize": args.blocksize,
+                    "rescue_target": args.rescue_target,
+                    "rescue_layers": args.rescue_layers,
                 }
                 state = graph.invoke(init_state)
                 err = None
@@ -109,6 +138,11 @@ def main() -> None:
                 "peak_vram_mb": gpu_mem_peak(),
                 "condition": args.condition,
                 "dataset": args.dataset,
+                "cache_candidate": args.cache_candidate,
+                "blocksize": args.blocksize,
+                "rescue_target": args.rescue_target,
+                "rescue_layers": args.rescue_layers,
+                "decision_probs": state.get("decision_probs"),
                 "sc_consistency": state.get("sc_consistency"),
                 "jcr_rate": state.get("jcr_rate"),
                 "latency_ttft": state.get("latency_ttft"),

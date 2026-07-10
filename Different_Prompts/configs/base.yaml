@@ -2,7 +2,11 @@ model:
   name: meta-llama/Meta-Llama-3-8B-Instruct
   dtype: bfloat16
   device_map: auto
-  load_in_4bit: true      # Enabled for memory efficiency
+  # CONFOUND WARNING: load_in_4bit quantizes the MODEL WEIGHTS. With this on,
+  # the "fp16 cache" condition runs on an NF4-quantized model, so cache
+  # precision and weight precision are entangled. Keep false for paper runs;
+  # only enable on <=16GB GPUs and then report it explicitly in the paper.
+  load_in_4bit: false
   attn_implementation: sdpa
 
 retrieval:

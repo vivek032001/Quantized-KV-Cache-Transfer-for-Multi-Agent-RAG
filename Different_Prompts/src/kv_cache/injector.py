@@ -32,23 +32,28 @@ def rerotate_slice(doc: KVSlice, old_offset: int, new_offset: int, model) -> KVS
     shift = new_offset - old_offset
     if shift == 0:
         return doc
-        
+
     device = doc.keys[0].device
     head_dim = doc.keys[0].shape[-1]
     seq_len = doc.span_len
-    
-    # Get the rotary embedding parameters from the model (architecture-agnostic)
+
+    # Get the rotary embedding parameters from the model (architecture-agnostic).
+    # transformers <=4.46 keeps rotary_emb on each attention layer; newer
+    # versions hoist it onto the base model.
     layer0 = model.model.layers[0]
-    attn = layer0.self_attn
-    rope = attn.rotary_emb
-    
+    rope = getattr(layer0.self_attn, "rotary_emb", None)
+    if rope is None:
+        rope = model.model.rotary_emb
+
     with torch.no_grad():
-        # Correct call for transformers 4.46.x
-        # We only need the rotation for a single position: the 'shift'
-        # But for convenience we can just get the first 'shift + 1' and take the last one.
-        max_pos = abs(shift) + 1
+        # We only need the rotation for a single position: the 'shift'.
+        # cos is even and sin is odd, so a backward shift (shift < 0) uses the
+        # same cos and a negated sin — querying RoPE at |shift| alone would
+        # silently rotate the wrong way for negative shifts.
         p_ids = torch.tensor([[abs(shift)]], device=device)
         shift_cos, shift_sin = rope(doc.keys[0], p_ids)
+        if shift < 0:
+            shift_sin = -shift_sin
         # shift_cos: [1,  head_dim] or [1, 1, 1, head_dim] depending on rope output
         # Ensure it is [1, 1, 1, head_dim] for broadcasting with [batch, heads, seq, dim]
         while len(shift_cos.shape) < 4:
