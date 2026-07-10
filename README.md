@@ -26,6 +26,18 @@ This project evaluates the RAG system using two standard benchmarks to measure d
 - **[HotpotQA](https://huggingface.co/datasets/hotpot_qa)**: A dataset with multi-hop questions requiring reasoning over multiple Wikipedia articles. Used to test the model's ability to retain focus across complex distractor contexts.
 - **[Natural Questions (NQ)](https://huggingface.co/datasets/google-research-datasets/natural_questions)**: Open-domain questions from Google Search logs. Used to measure the severity of Attention Blindness when the system encounters highly variable, real-world queries.
 
+## Publication Branch (`paper-improvements`)
+
+Ongoing work toward publication lives on the `paper-improvements` branch and extends `Different_Prompts/` with:
+
+- **Correctness fixes**: NF4 consistency in the rescue path, RoPE re-rotation sign fix (+ ground-truth test), bf16 weights by default (removes the weight-quantization confound).
+- **New controls**: a matched-Gaussian `noise` condition (is the rescue quantization-specific or just calibrated noise?) and a swap control (`--cache-candidate b`) that tests whether the bias follows the cached candidate.
+- **Mechanism ablations**: K-only/V-only rescue (`--rescue-target`), layer-selective rescue (`--rescue-layers`), and an attention-mass probe (`experiments/probe_attention.py`).
+- **Statistics**: exact McNemar + bootstrap CIs (`analyze_significance.py`) and a continuous KL-based "bias energy" measure (`analyze_bias_energy.py`).
+- **Metric naming**: text-vs-cache agreement is now **JAR**; **JCR** is reserved for temperature>0 sampling consistency (`run_jcr_sampling.py`).
+
+See **`PAPER_PLAN.md`** for the full experiment matrix, known issues with earlier tables, and the publication roadmap.
+
 ## Quick Start
 Each folder acts as its own self-contained experimental environment with its own set of execution scripts (e.g., `run_parallel.sh`, `run_master_rescue.sh`). 
 
